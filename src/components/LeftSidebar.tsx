@@ -171,7 +171,10 @@ export function LeftSidebar({
               <button
                 key={fixture.id}
                 type="button"
-                onClick={() => onSelectFixture(fixture.id)}
+                onClick={() => {
+                  setPrInput("");
+                  onSelectFixture(fixture.id);
+                }}
                 className={`flex-1 h-[22px] text-[10px] tabular-nums border rounded-[2px] cursor-pointer ${
                   active
                     ? "bg-[var(--bg-selected-row)] border-[var(--border-strong)] text-[var(--ink-primary)] font-semibold"
