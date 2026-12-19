@@ -18,6 +18,29 @@ export type ChecklistSeverity = "critical" | "caution" | "safe";
 
 export type MapFilter = "all" | "modified" | "high-risk" | "missing-tests";
 
+export type FileChangeStatus = "added" | "modified" | "removed" | "renamed";
+
+export type DomainTag =
+  | "auth"
+  | "billing"
+  | "api"
+  | "config"
+  | "db"
+  | "ui"
+  | "test";
+
+export interface TruncationMeta {
+  totalFiles: number;
+  shownNodes: number;
+  truncated: boolean;
+  collapsedGenerated: number;
+}
+
+export interface RateLimitMeta {
+  remaining: number | null;
+  resetAt: string | null;
+}
+
 export interface DiffLine {
   type: "context" | "add" | "del";
   content: string;
@@ -49,6 +72,10 @@ export interface GraphNode {
   diff: DiffLine[];
   imports: string[];
   referencedBy: string[];
+  changeStatus?: FileChangeStatus;
+  domainTags?: DomainTag[];
+  isGenerated?: boolean;
+  missingTest?: boolean;
 }
 
 export interface GraphEdge {
@@ -58,6 +85,7 @@ export interface GraphEdge {
   kind: EdgeKind;
   riskLevel: RiskLevel;
   label?: string;
+  evidence?: string;
 }
 
 export interface ChecklistItem {
@@ -85,6 +113,8 @@ export interface PRAnalysis {
   nodes: GraphNode[];
   edges: GraphEdge[];
   checklist: ChecklistItem[];
+  headSha?: string;
+  truncation?: TruncationMeta;
 }
 
 export type ApiAnalyzeErrorCode =
@@ -96,12 +126,16 @@ export type ApiAnalyzeErrorCode =
 export interface ApiAnalyzeSuccessResponse {
   ok: true;
   data: PRAnalysis;
+  partial?: boolean;
+  warning?: string;
+  rateLimit?: RateLimitMeta;
 }
 
 export interface ApiAnalyzeErrorResponse {
   ok: false;
   code: ApiAnalyzeErrorCode;
   message: string;
+  rateLimit?: RateLimitMeta;
 }
 
 export type ApiAnalyzeResponse =

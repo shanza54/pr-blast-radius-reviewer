@@ -128,9 +128,20 @@ export function LeftSidebar({
             {getVerdictShort(pr.verdict)}
           </span>
         </div>
-        <p className="text-[10.5px] text-[var(--ink-secondary)] mt-0.5 truncate">
-          {pr.repoSlug} · PR #{pr.prNumber}
-        </p>
+        <div className="flex items-center justify-between gap-1.5 mt-0.5">
+          <p className="text-[10.5px] text-[var(--ink-secondary)] truncate min-w-0">
+            {pr.repoSlug} · PR #{pr.prNumber}
+          </p>
+          <span
+            className={`shrink-0 px-1.5 py-[1px] text-[8.5px] font-semibold tracking-[0.06em] uppercase border rounded-[2px] leading-tight ${
+              pr.source === "github"
+                ? "border-[#3F6B52] text-[#3F6B52] bg-[var(--bg-highlight)]"
+                : "border-[#BFB493] text-[var(--ink-secondary)] bg-transparent"
+            }`}
+          >
+            {pr.source === "github" ? "LIVE PR" : "FIXTURE"}
+          </span>
+        </div>
 
         {/* PR URL / Slug Input */}
         <form onSubmit={handleAnalyzeSubmit} className="mt-2.5 flex gap-1.5">
