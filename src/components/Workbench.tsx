@@ -227,6 +227,9 @@ export function Workbench() {
       setMobileTab("map");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
+        if (analyzeAbortRef.current !== controller) {
+          return;
+        }
         setNoticeBanner(
           "PR analysis request timed out. Keeping active fixture visible."
         );
