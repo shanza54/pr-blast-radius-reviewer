@@ -6,6 +6,7 @@ import type {
   ApiAnalyzeResponse,
   MapFilter,
   PRAnalysis,
+  RateLimitMeta,
 } from "@/types/blast-radius";
 import { BlastMap } from "@/components/BlastMap";
 import { LeftSidebar } from "@/components/LeftSidebar";
@@ -25,9 +26,14 @@ export function Workbench() {
 
   const [activePr, setActivePr] = useState<PRAnalysis>(initialFixture);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<MapFilter>("all");
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
+  const [partialWarning, setPartialWarning] = useState<string | null>(null);
+  const [rateLimitInfo, setRateLimitInfo] = useState<RateLimitMeta | null>(null);
+  const [includeAll, setIncludeAll] = useState(false);
+  const [lastPrInput, setLastPrInput] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>("map");
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(
@@ -78,6 +84,7 @@ export function Workbench() {
 
       if (event.key === "Escape") {
         setSelectedNodeId(null);
+        setSelectedEdgeId(null);
         setActiveFilter("all");
         setSearchQuery("");
         if (isInputFocused && target instanceof HTMLElement) {
@@ -103,16 +110,26 @@ export function Workbench() {
     setIsAnalyzing(false);
     setActivePr(next);
     setSelectedNodeId(null);
+    setSelectedEdgeId(null);
     setActiveFilter("all");
     setSearchQuery("");
     setNoticeBanner(null);
+    setPartialWarning(null);
+    setRateLimitInfo(null);
+    setIncludeAll(false);
+    setLastPrInput(null);
   }
 
   function handleSelectNode(nodeId: string | null) {
     setSelectedNodeId(nodeId);
     if (nodeId !== null) {
+      setSelectedEdgeId(null);
       setMobileTab("inspector");
     }
+  }
+
+  function handleSelectEdge(edgeId: string | null) {
+    setSelectedEdgeId(edgeId);
   }
 
   function handleToggleChecklist(itemId: string) {
@@ -143,7 +160,25 @@ export function Workbench() {
     };
   }, []);
 
-  async function handleAnalyzePr(prInput: string) {
+  async function handleAnalyzePr(
+    prInput: string,
+    requestedIncludeAll?: boolean
+  ) {
+    const trimmed = prInput.trim();
+    if (trimmed.length === 0) return;
+
+    const isNewInput = trimmed !== lastPrInput;
+    const effectiveIncludeAll =
+      requestedIncludeAll !== undefined
+        ? requestedIncludeAll
+        : isNewInput
+        ? false
+        : includeAll;
+
+    if (isNewInput && requestedIncludeAll === undefined) {
+      setIncludeAll(false);
+    }
+
     analyzeAbortRef.current?.abort();
     const controller = new AbortController();
     analyzeAbortRef.current = controller;
@@ -156,7 +191,10 @@ export function Workbench() {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prInput }),
+        body: JSON.stringify({
+          prInput: trimmed,
+          includeAll: effectiveIncludeAll,
+        }),
         signal: controller.signal,
       });
 
@@ -166,11 +204,24 @@ export function Workbench() {
           ? payload.message
           : "Live PR analysis failed. Keeping active fixture visible.";
         setNoticeBanner(message);
+        if (!payload.ok && payload.rateLimit) {
+          setRateLimitInfo(payload.rateLimit);
+        }
         return;
       }
 
       setActivePr(payload.data);
+      setLastPrInput(trimmed);
+      setIncludeAll(effectiveIncludeAll);
+      setRateLimitInfo(payload.rateLimit ?? null);
+      setPartialWarning(
+        payload.partial
+          ? payload.warning ??
+              "Partial graph loaded; some files could not be fetched."
+          : null
+      );
       setSelectedNodeId(null);
+      setSelectedEdgeId(null);
       setActiveFilter("all");
       setSearchQuery("");
       setMobileTab("map");
@@ -191,6 +242,12 @@ export function Workbench() {
       }
       setIsAnalyzing(false);
     }
+  }
+
+  function handleShowAllFiles() {
+    if (!lastPrInput || isAnalyzing) return;
+    setIncludeAll(true);
+    void handleAnalyzePr(lastPrInput, true);
   }
 
   return (
@@ -254,10 +311,16 @@ export function Workbench() {
         <BlastMap
           pr={activePr}
           selectedNodeId={selectedNodeId}
+          selectedEdgeId={selectedEdgeId}
           activeFilter={activeFilter}
           noticeBanner={noticeBanner}
+          partialWarning={partialWarning}
+          rateLimitInfo={rateLimitInfo}
+          isAnalyzing={isAnalyzing}
           onDismissNotice={() => setNoticeBanner(null)}
+          onShowAllFiles={handleShowAllFiles}
           onSelectNode={handleSelectNode}
+          onSelectEdge={handleSelectEdge}
           onFilterChange={setActiveFilter}
         />
       </div>

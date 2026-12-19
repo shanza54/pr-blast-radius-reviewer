@@ -34,12 +34,10 @@ export function parsePrInput(rawInput: string): ParsedPrRef | null {
   const cleaned = rawInput.trim();
   if (cleaned.length === 0) return null;
 
-  // Strip query strings, hash fragments, and trailing slashes
-  const withoutQuery = cleaned.split("?")[0]?.split("#")[0] ?? cleaned;
-  const normalized = withoutQuery.replace(/\/+$/, "");
-
-  // Pattern 1: owner/repo#123
-  const hashMatch = normalized.match(/^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)#(\d+)$/);
+  // Pattern 1: owner/repo#123 (must run BEFORE stripping '#' URL fragments)
+  const hashMatch = cleaned.match(
+    /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)#(\d+)\/?$/
+  );
   if (hashMatch) {
     const owner = hashMatch[1];
     const repo = hashMatch[2];
@@ -49,6 +47,10 @@ export function parsePrInput(rawInput: string): ParsedPrRef | null {
     if (!Number.isFinite(prNumber) || prNumber <= 0) return null;
     return { owner, repo, prNumber };
   }
+
+  // Strip query strings, hash fragments, and trailing slashes for URL / path forms
+  const withoutQuery = cleaned.split("?")[0]?.split("#")[0] ?? cleaned;
+  const normalized = withoutQuery.replace(/\/+$/, "");
 
   // Pattern 2: full GitHub URL or owner/repo/pull/123
   let pathPart = normalized;

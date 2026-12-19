@@ -9,6 +9,7 @@ import type {
   GraphNode,
   MapFilter,
   PRAnalysis,
+  RateLimitMeta,
   RiskLevel,
 } from "@/types/blast-radius";
 import { RiskSwatch } from "@/components/RiskSwatch";
@@ -16,10 +17,16 @@ import { RiskSwatch } from "@/components/RiskSwatch";
 interface BlastMapProps {
   pr: PRAnalysis;
   selectedNodeId: string | null;
+  selectedEdgeId: string | null;
   activeFilter: MapFilter;
   noticeBanner: string | null;
+  partialWarning: string | null;
+  rateLimitInfo: RateLimitMeta | null;
+  isAnalyzing: boolean;
   onDismissNotice: () => void;
+  onShowAllFiles: () => void;
   onSelectNode: (nodeId: string | null) => void;
+  onSelectEdge: (edgeId: string | null) => void;
   onFilterChange: (filter: MapFilter) => void;
 }
 
@@ -62,13 +69,26 @@ function buildEdgePath(
   return `M ${sourceX} ${sourceY} C ${sourceX} ${midY}, ${targetX} ${midY}, ${targetX} ${targetY}`;
 }
 
+function formatResetTime(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
 export function BlastMap({
   pr,
   selectedNodeId,
+  selectedEdgeId,
   activeFilter,
   noticeBanner,
+  partialWarning,
+  rateLimitInfo,
+  isAnalyzing,
   onDismissNotice,
+  onShowAllFiles,
   onSelectNode,
+  onSelectEdge,
   onFilterChange,
 }: BlastMapProps) {
   const [zoom, setZoom] = useState(1);
@@ -113,6 +133,17 @@ export function BlastMap({
     ? nodeById.get(selectedNodeId) ?? null
     : null;
 
+  const selectedEdge = selectedEdgeId
+    ? pr.edges.find((edge) => edge.id === selectedEdgeId) ?? null
+    : null;
+
+  const rateLimitResetLabel = formatResetTime(rateLimitInfo?.resetAt ?? null);
+  const showRateLimitBanner =
+    rateLimitInfo !== null &&
+    rateLimitInfo.remaining === 0 &&
+    rateLimitResetLabel !== null;
+  const showWarningBanner = partialWarning !== null || showRateLimitBanner;
+
   function clampZoom(next: number): number {
     return Math.min(1.85, Math.max(0.55, Number(next.toFixed(2))));
   }
@@ -130,7 +161,11 @@ export function BlastMap({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement | null;
-    if (target?.closest("[data-node-card='true']") || target?.closest("button")) {
+    if (
+      target?.closest("[data-node-card='true']") ||
+      target?.closest("[data-edge-hit='true']") ||
+      target?.closest("button")
+    ) {
       return;
     }
     dragOriginRef.current = {
@@ -156,11 +191,13 @@ export function BlastMap({
   }
 
   function isEdgeHighlighted(edge: GraphEdge): boolean {
+    if (edge.id === selectedEdgeId) return true;
     if (!selectedNodeId) return false;
     return edge.source === selectedNodeId || edge.target === selectedNodeId;
   }
 
   function getEdgeOpacity(edge: GraphEdge): number {
+    if (edge.id === selectedEdgeId) return 1;
     const sourceNode = nodeById.get(edge.source);
     const targetNode = nodeById.get(edge.target);
     if (
@@ -172,6 +209,7 @@ export function BlastMap({
     ) {
       return 0.18;
     }
+    if (selectedEdgeId && edge.id !== selectedEdgeId) return 0.25;
     if (!selectedNodeId) return 0.78;
     return isEdgeHighlighted(edge) ? 1 : 0.18;
   }
@@ -191,7 +229,7 @@ export function BlastMap({
       className="drafting-canvas relative flex-1 min-w-0 h-full overflow-hidden flex flex-col select-none"
       aria-label="Blast-Radius dependency map"
     >
-      {/* Top Toolbar: Filter Chips + Optional Notice Banner */}
+      {/* Top Toolbar: Filter Chips + Optional Banners */}
       <div className="relative z-10 px-3.5 pt-3 flex flex-col gap-2 pointer-events-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
@@ -239,6 +277,42 @@ export function BlastMap({
             </button>
           </div>
         )}
+
+        {pr.truncation?.truncated && (
+          <div
+            role="status"
+            className="pointer-events-auto bg-[var(--bg-highlight)] border border-[var(--border-strong)] px-3 py-1.5 flex items-center justify-between gap-3 text-[10.5px] text-[var(--ink-primary)]"
+          >
+            <span className="tabular-nums truncate">
+              Showing {pr.truncation.shownNodes} of {pr.truncation.totalFiles} files
+              {pr.truncation.collapsedGenerated > 0
+                ? ` (${pr.truncation.collapsedGenerated} generated collapsed)`
+                : ""}
+            </span>
+            <button
+              type="button"
+              disabled={isAnalyzing}
+              onClick={onShowAllFiles}
+              className="shrink-0 px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] bg-[var(--bg-panel)] text-[var(--ink-primary)] border border-[var(--border-strong)] rounded-[2px] hover:bg-[var(--bg-selected-row)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {isAnalyzing ? "Loading..." : "Show all"}
+            </button>
+          </div>
+        )}
+
+        {showWarningBanner && (
+          <div
+            role="status"
+            className="pointer-events-auto bg-[var(--bg-highlight)] border border-[var(--swatch-caution)] px-3 py-1.5 flex items-center justify-between gap-3 text-[10.5px] text-[var(--ink-primary)]"
+          >
+            <span className="truncate">
+              {partialWarning ?? "GitHub API rate limit reached."}
+              {showRateLimitBanner
+                ? ` Resets at ${rateLimitResetLabel}.`
+                : ""}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Interactive Pan/Zoom Drafting Stage */}
@@ -264,7 +338,7 @@ export function BlastMap({
             width={layout.bounds.width}
             height={layout.bounds.height}
             className="absolute inset-0 pointer-events-none"
-            aria-hidden="true"
+            aria-label="Dependency edges"
           >
             <defs>
               {(["critical", "caution", "safe", "infra", "test"] as const).map(
@@ -325,6 +399,7 @@ export function BlastMap({
                 pathD = buildEdgePath(sx, sy, tx, ty);
               }
 
+              const isSelectedEdge = edge.id === selectedEdgeId;
               const highlighted = isEdgeHighlighted(edge);
               const isDashed =
                 edge.kind === "missing-test" || edge.kind === "breaks";
@@ -338,20 +413,40 @@ export function BlastMap({
                     d={pathD}
                     fill="none"
                     stroke={color}
-                    strokeWidth={highlighted ? 1.8 : 1.15}
+                    strokeWidth={isSelectedEdge ? 2.2 : highlighted ? 1.8 : 1.15}
                     strokeDasharray={isDashed ? "4 3" : undefined}
                     markerEnd={`url(#arrow-${edge.riskLevel})`}
                   />
+                  {/* Invisible hit target for easy edge clicking */}
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={12}
+                    data-edge-hit="true"
+                    style={{ pointerEvents: "stroke", cursor: "pointer" }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelectEdge(isSelectedEdge ? null : edge.id);
+                    }}
+                  />
                   {edge.label && (
-                    <g>
+                    <g
+                      data-edge-hit="true"
+                      style={{ pointerEvents: "all", cursor: "pointer" }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelectEdge(isSelectedEdge ? null : edge.id);
+                      }}
+                    >
                       <rect
                         x={midX - 24}
                         y={midY - 8}
                         width="48"
                         height="15"
                         fill="#e9e1c8"
-                        stroke="#bfb493"
-                        strokeWidth="1"
+                        stroke={isSelectedEdge ? "#33301f" : "#bfb493"}
+                        strokeWidth={isSelectedEdge ? "1.5" : "1"}
                       />
                       <text
                         x={midX}
@@ -433,7 +528,7 @@ export function BlastMap({
 
       {/* Bottom Bar: Minimal Hover Status Cue + Pan/Zoom Controls */}
       <div className="relative z-10 px-3.5 pb-3 flex items-end justify-between gap-3 pointer-events-none">
-        <div className="bg-[var(--bg-panel)] border border-[var(--border-hairline)] px-2.5 py-1 text-[10px] text-[var(--ink-secondary)] pointer-events-auto truncate max-w-[70%]">
+        <div className="bg-[var(--bg-panel)] border border-[var(--border-hairline)] px-2.5 py-1 text-[10px] text-[var(--ink-secondary)] pointer-events-auto truncate max-w-[75%]">
           {hoveredNode ? (
             <span>
               <span className="font-semibold tracking-[0.06em] text-[var(--ink-tertiary)] mr-1.5">
@@ -444,6 +539,16 @@ export function BlastMap({
               </strong>{" "}
               · in:{hoveredNode.inDegree} out:{hoveredNode.outDegree} · risk{" "}
               {hoveredNode.riskScore}/100
+            </span>
+          ) : selectedEdge ? (
+            <span>
+              <span className="font-semibold tracking-[0.06em] text-[var(--ink-tertiary)] mr-1.5">
+                EDGE:
+              </span>
+              <strong className="text-[var(--ink-primary)] font-semibold">
+                {selectedEdge.source} -&gt; {selectedEdge.target}
+              </strong>{" "}
+              · {selectedEdge.evidence ?? selectedEdge.label ?? "dependency"}
             </span>
           ) : selectedNode ? (
             <span>
